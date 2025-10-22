@@ -1,5 +1,6 @@
 import os
 import uuid
+import json
 
 from dotenv import load_dotenv
 from typing_extensions import Annotated, Literal, TypedDict
@@ -23,7 +24,7 @@ class EmailAgentState(TypedDict):
     email_id: str
     classification: EmailClassification | None
     ticket_id: str | None
-    search_results: List[str] | None
+    search_results: list[str] | None
     customer_history: dict | None
     draft_response: str | None
 
@@ -38,7 +39,7 @@ class NodesConstants:
 
 load_dotenv()
 
-model = ChatOpenAI(
+llm = ChatOpenAI(
   api_key=os.getenv("OPENROUTER_API_KEY"),
   base_url="https://openrouter.ai/api/v1",
   model="google/gemini-2.5-flash-lite-preview-09-2025",
@@ -52,16 +53,16 @@ def read_email(state: EmailAgentState) -> EmailAgentState:
 def classify_intent(state: EmailAgentState) -> EmailAgentState:
     """Use LLM to classify email, intent, urgency, topic and summary"""
 
-    structured_llm = model.with_structured_output(EmailClassification)
+    structured_llm = llm.with_structured_output(EmailClassification)
     classification_promt = f"""
     Analyze this customer email and classify it
     Email: {state["email_content"]}
     Sender: {state["sender_email"]}
     """
     classification = structured_llm.invoke(classification_promt)
-    print(classification)
+    print(f"{state["email_content"][:7]} has intent {classification['intent']} and urgency {classification['urgency']}")
 
-    return {**state, 'classification': classification}
+    return { 'classification': classification}
 
 def search_documentation(state: EmailAgentState) -> EmailAgentState:
     """Search documentation for relevant information"""
@@ -78,12 +79,12 @@ def search_documentation(state: EmailAgentState) -> EmailAgentState:
     except Exception as e:
         search_results = ["Search temporarily unavailable"+ str[e]]
 
-    return {**state, 'search_results': search_results}
+    return { 'search_results': search_results}
 
 def create_ticket(state: EmailAgentState) -> EmailAgentState:
     """Create a ticket in the ticketing system"""
     ticket_id = "Ticket_"+str(uuid.uuid4())
-    return {**state, 'ticket_id': ticket_id}
+    return { 'ticket_id': ticket_id}
 
 def write_response(state: EmailAgentState) -> Command[Literal[NodesConstants.HUMAN_REVIEW, NodesConstants.SEND_REPLY]]:
     """Write a response to the customer and ask for human input"""
@@ -106,12 +107,11 @@ def write_response(state: EmailAgentState) -> Command[Literal[NodesConstants.HUM
     - be professional and helpful
     - Address the specific concern
     - use the provided documentation for relevance
-    - be brief
+    - be brief and do not add subject
     """
 
-    response = model.invoke(draft_prompt)
-    print(response)
-
+    response = llm.invoke(draft_prompt)
+    
     needs_review = classification.get('urgency') == 'critical' or classification.get('urgency') == 'high'
 
     if needs_review:
@@ -121,7 +121,7 @@ def write_response(state: EmailAgentState) -> Command[Literal[NodesConstants.HUM
 
     return Command(
         update={
-            "draft_response": response,
+            "draft_response": response.content,
             "classification": classification,
             "ticket_id": state.get('ticket_id'),
             "search_results": state.get('search_results'),
@@ -144,10 +144,21 @@ def human_review(state: EmailAgentState) -> Command[Literal[NodesConstants.SEND_
         "action": "Please review and approve/edit this response"
     })
 
-    if (human_decision.get('action') == "approved"):
+    try:
+        if isinstance(human_decision, str):
+            human_decision_json = json.loads(human_decision)
+    except Exception as e:
+        return Command(
+            update = {},
+            goto = END
+        )
+
+    print(f"Human decision: {human_decision}")
+
+    if (human_decision_json.get('action') == "approved"):
         return Command(
             update={
-                "draft_response": human_decision.get("editted_response", state.get('draft_response')),
+                "draft_response": human_decision_json.get("editted_response", state.get('draft_response')),
             },
             goto=NodesConstants.SEND_REPLY
         )
@@ -160,7 +171,7 @@ def send_reply(state: EmailAgentState) -> EmailAgentState:
     """Send the response to the customer"""
 
     # Send email
-    print("Sending email to customer:" + state.get('draft_response'))
+    print(f"Sending email reply to customer: {state.get('email_content')[:7]} with content: {state.get('draft_response')[:10]}")
 
     return {} # Always setting it to empty when state is END
 
@@ -186,19 +197,22 @@ builder.add_edge(NodesConstants.SEND_REPLY, END)
 memory = InMemorySaver()
 graph: CompiledStateGraph = builder.compile(checkpointer=memory)
 
-#with open("workflow_diagram.png", "wb") as file:
+#with open("main_langgraph_email_workflow.png", "wb") as file:
 #    file.write(graph.get_graph().draw_mermaid_png())
+    #file.write(graph.get_graph().print_ascii())
 
 # Ensure thread id to enable memory checkpointer.
 config: RunnableConfig = {"configurable": { "thread_id": 1} }
 
 email_contents: list[str] = [
-    "I was charged two times for my subscription! This is urgent!",
-    "I was wondering if this was available in blue?",
-    "Can you tell me how long the sale is on?",
-    "The tire won't stay on the car!",
-    "My subscription is going to end in a few months, what is the new rate?"
+    "Email 1: I was charged two times for my subscription! This is urgent!",
+    "Email 2: I was wondering if this was available in blue?",
+    "Email 3: Can you tell me how long the sale is on?",
+    "Email 4: The tire won't stay on the car!",
+    "Email 5: My subscription is going to end in a few months, what is the new rate?"
 ]
+
+needs_approval = []
 
 for i, content in enumerate(email_contents):
     initialContent:EmailAgentState = {
@@ -215,8 +229,14 @@ for i, content in enumerate(email_contents):
     thread_id = uuid.uuid4()
     config: RunnableConfig = {"configurable": { "thread_id": thread_id} }
     result = graph.invoke(initialContent, config=config)
+
     if "__interrupt__" in result.keys():
+        # Expected input: {"action": "approved", "editted_response": "Some new content"}
         result['thread_id'] = thread_id
         needs_approval.append(result)
+        msg = result["__interrupt__"][-1].value
+        human = input(f"{msg}:")
+        human_response = Command(resume = human)
+        result = graph.invoke(human_response, config=config)
     
 print("Bye")

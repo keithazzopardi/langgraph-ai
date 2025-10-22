@@ -14,37 +14,37 @@ def node_a(state: State):
     print(f"Node A is receiving {state}")
     return
 
-def node_b(state: State) -> State:
-    print(f"Node B is receiving {state}")
-    note = "Adding note B"
+def dog(state: State) -> State:
+    print(f"Dog is receiving {state}")
+    note = "Adding dog"
     return State(messages=[note])
 
-def node_bb(state: State) -> State:
-    print(f"Node BB is receiving {state}")
-    note = "Adding note BB"
+def dog_husky(state: State) -> State:
+    print(f"husky is receiving {state}")
+    note = "Adding husky"
     return State(messages=[note])
 
-def node_c(state: State) -> State:
-    print(f"Node C is receiving {state}")
-    note = "Adding note C"
+def cat(state: State) -> State:
+    print(f"Cat is receiving {state}")
+    note = "Adding cat"
     return State(messages=[note])
 
-def node_cc(state: State) -> State:
-    print(f"Node CC is receiving {state}")
-    note = "Adding note CC"
+def cat_tabby(state: State) -> State:
+    print(f"Tabby Cat is receiving {state}")
+    note = "Adding Tabby"
     return State(messages=[note])
 
-def node_d(state: State) -> State:
-    print(f"Node D is receiving {state}")
-    note = "Adding note D"
+def animal(state: State) -> State:
+    print(f"Animal is receiving {state}")
+    note = "Adding animal"
     return State(messages=[note])
 
-def conditional_edge(state: State) -> Literal["node_b", "node_c", END]:
+def conditional_edge(state: State) -> Literal["husky", "tabby", END]:
     selected = state["messages"][-1]
-    if "Keith" in selected:
-        return "node_b"
-    elif "Poly" in selected:
-        return "node_c"
+    if "husky" in selected:
+        return "husky"
+    elif "tabby" in selected:
+        return "tabby"
     elif "Exit" in selected:
         return END
     else:
@@ -53,24 +53,24 @@ def conditional_edge(state: State) -> Literal["node_b", "node_c", END]:
 
 builder = StateGraph(State)
 builder.add_node("node_a", node_a)
-builder.add_node("node_b", node_b)
-builder.add_node("node_bb", node_bb)
-builder.add_node("node_c", node_c)
-builder.add_node("node_cc", node_cc)
-builder.add_node("node_d", node_d)
+builder.add_node("dog", dog)
+builder.add_node("husky", dog_husky)
+builder.add_node("cat", cat)
+builder.add_node("tabby", cat_tabby)
+builder.add_node("animal", animal)
 
 builder.add_edge(START, "node_a")
 builder.add_conditional_edges("node_a", conditional_edge)
-builder.add_edge("node_b", "node_bb")
-builder.add_edge("node_bb", "node_d")
-builder.add_edge("node_c", "node_cc")
-builder.add_edge("node_cc", "node_d")
-builder.add_edge("node_d", END)
+builder.add_edge("husky", "dog")
+builder.add_edge("dog", "animal")
+builder.add_edge("tabby", "cat")
+builder.add_edge("cat", "animal")
+builder.add_edge("animal", END)
 
 memory = InMemorySaver()
 graph: CompiledStateGraph = builder.compile(checkpointer=memory)
 
-with open('main_langgraph.png', 'wb') as file:
+with open('main_langgraph_sequence_animals.png', 'wb') as file:
    #print(graph.get_graph().draw_mermaid())
    file.write(graph.get_graph().draw_mermaid_png())
 
@@ -78,10 +78,10 @@ with open('main_langgraph.png', 'wb') as file:
 config: RunnableConfig = {"configurable": { "thread_id": 1} }
 
 while True:
-    user = input("Enter Keith, Poly or Exit: ")
+    user = input("Enter tabby, husky or exit: ")
     initial_state = State(messages=[user])
     result = graph.invoke(initial_state, config=config)
     print(result)
-    if result["messages"][-1] == "Exit":
+    if result["messages"][-1] == "exit":
         break
 print("Bye")

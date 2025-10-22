@@ -38,11 +38,11 @@ def node_d(state: State) -> State:
 def node_a(state: State) -> Command[Literal["node_b", "node_c", END]]:
     selected = state["messages"][-1]
     next_node = "node_b"
-    if "Keith" in selected:
+    if "dog" in selected:
         next_node = "node_b"
-    elif "Poly" in selected:
+    elif "cat" in selected:
         next_node = "node_c"
-    elif "Exit" in selected:
+    elif "exit" in selected:
         next_node = END
     else:
         admin = interrupt(f"Unexpected input: {selected}")
@@ -50,7 +50,7 @@ def node_a(state: State) -> Command[Literal["node_b", "node_c", END]]:
             next_node = "node_b"
         else:
             next_node = END
-            selected = "Exit"
+            selected = "exit"
 
     return Command (
         update = State(messages=[selected]),
@@ -84,7 +84,7 @@ with open('main_langgraph_HITL.png', 'wb') as file:
 config: RunnableConfig = {"configurable": { "thread_id": 1} }
 
 while True:
-    user = input("Enter Keith, Poly or Exit: ")
+    user = input("Enter dog, cat or exit: ")
     initial_state = State(messages=[user])
     result = graph.invoke(initial_state, config=config)
     print(result)
@@ -98,6 +98,6 @@ while True:
         human_response = Command(resume = human)
         result = graph.invoke(human_response, config=config)
 
-    if result["messages"][-1] == "Exit":
+    if result["messages"][-1] == "exit":
         break
 print("Bye")
